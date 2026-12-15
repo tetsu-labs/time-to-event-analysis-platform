@@ -1,6 +1,6 @@
 import numpy as np
 import pandas as pd
-from lifelines import KaplanMeierFitter, CoxPHFitter, WeibullAFTFitter
+from lifelines import KaplanMeierFitter, CoxPHFitter, WeibullAFTFitter, AalenJohansenFitter
 from lifelines.statistics import logrank_test, proportional_hazard_test
 from app.models import AnalysisRequest
 
@@ -35,7 +35,9 @@ def analyze(req: AnalysisRequest):
     df[req.event_col] = pd.to_numeric(df[req.event_col], errors="coerce")
     df = df.dropna(subset=[req.time_col, req.event_col])
     df = df[df[req.time_col] >= 0]
-    df[req.event_col] = (df[req.event_col] != 0).astype(int)
+    raw_event_codes = df[req.event_col].astype(int).copy()
+    event_causes = sorted(int(x) for x in raw_event_codes.unique() if int(x) > 0)
+    df[req.event_col] = (raw_event_codes != 0).astype(int)
 
     groups = []
     if req.group_col and req.group_col in df.columns:
@@ -157,6 +159,56 @@ def analyze(req: AnalysisRequest):
                     "error": str(exc),
                 })
 
+    competing_risks = []
+    if len(event_causes) > 1:
+        for cause in event_causes:
+            try:
+                aj = AalenJohansenFitter().fit(
+                    durations=df[req.time_col],
+                    event_observed=raw_event_codes.loc[df.index],
+                    event_of_interest=cause,
+                )
+                cif = aj.cumulative_density_
+                timeline = [
+                    {
+                        "time": float(t),
+                        "cumulative_incidence": float(cif.loc[t].iloc[0]),
+                    }
+                    for t in cif.index
+                ]
+                competing_risks.append({
+                    "cause": cause,
+                    "timeline": timeline,
+                })
+            except Exception as exc:
+                competing_risks.append({
+                    "cause": cause,
+                    "timeline": [],
+                    "error": str(exc),
+                })
+
+    recommendations = []
+    if len(event_causes) > 1:
+        recommendations.append(
+            "Multiple event causes detected: prefer competing-risks cumulative incidence over interpreting Kaplan-Meier as a cause-specific probability."
+        )
+    if ph_assumption and any(x.get("passes_0_05") is False for x in ph_assumption):
+        recommendations.append(
+            "Possible proportional-hazards violation detected: review time-varying effects or an AFT model before relying on the Cox HR alone."
+        )
+    if weibull_aft:
+        recommendations.append(
+            "Weibull AFT is available as an alternative time-scale interpretation; compare its fit and scientific assumptions with Cox PH."
+        )
+    if req.group_col and logrank_p is not None:
+        recommendations.append(
+            "For two-group comparison, report the survival curves and effect estimates together with the log-rank p-value."
+        )
+    if not recommendations:
+        recommendations.append(
+            "Start with Kaplan-Meier and censoring review; add covariates only when the sample size and domain question justify a multivariable model."
+        )
+
     events = int(df[req.event_col].sum())
     return {
         "n": len(df),
@@ -167,6 +219,8 @@ def analyze(req: AnalysisRequest):
         "cox": cox,
         "ph_assumption": ph_assumption,
         "weibull_aft": weibull_aft,
+        "competing_risks": competing_risks,
+        "recommendations": recommendations,
         "metadata": {
             "engine": "lifelines",
             "seed": req.seed,
@@ -174,5 +228,6 @@ def analyze(req: AnalysisRequest):
             "event_col": req.event_col,
             "group_col": req.group_col,
             "covariates": cov,
+            "event_causes": event_causes,
         },
     }
