@@ -49,5 +49,14 @@ export type AnalysisResponse = {
     p_value: number | null;
     error?: string;
   }>;
+  competing_risks: Array<{
+    cause: number;
+    timeline: Array<{
+      time: number;
+      cumulative_incidence: number;
+    }>;
+    error?: string;
+  }>;
+  recommendations: string[];
   metadata: Record<string, unknown>;
 };
