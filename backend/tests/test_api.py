@@ -1,9 +1,52 @@
 from fastapi.testclient import TestClient
 from app.main import app
-client=TestClient(app)
-def test_health(): assert client.get('/health').json()['status']=='ok'
-def test_analysis():
-    records=[{'time':5,'event':1,'group':'A','weight':40},{'time':8,'event':0,'group':'A','weight':42},{'time':4,'event':1,'group':'B','weight':50},{'time':9,'event':0,'group':'B','weight':51}]
-    r=client.post('/api/analyze',json={'records':records,'time_col':'time','event_col':'event','group_col':'group','covariates':[],'seed':12345})
-    assert r.status_code==200
-    assert r.json()['n']==4
+
+client = TestClient(app)
+
+def test_health():
+    assert client.get("/health").json()["status"] == "ok"
+
+def test_analysis_has_km_risk_table():
+    records = [
+        {"time": 5, "event": 1, "group": "A", "weight": 40},
+        {"time": 8, "event": 0, "group": "A", "weight": 42},
+        {"time": 4, "event": 1, "group": "B", "weight": 50},
+        {"time": 9, "event": 0, "group": "B", "weight": 51},
+    ]
+    r = client.post("/api/analyze", json={
+        "records": records,
+        "time_col": "time",
+        "event_col": "event",
+        "group_col": "group",
+        "covariates": [],
+        "seed": 12345,
+    })
+    assert r.status_code == 200
+    body = r.json()
+    assert body["n"] == 4
+    assert len(body["km"]) == 2
+    assert all(len(g["risk_table"]) == 6 for g in body["km"])
+    assert sum(len(g["censored_times"]) for g in body["km"]) == 2
+
+def test_cox_ph_and_weibull_aft():
+    records = []
+    for i in range(1, 31):
+        records.append({
+            "time": i + (i % 4),
+            "event": 0 if i % 6 == 0 else 1,
+            "age": 30 + i,
+        })
+
+    r = client.post("/api/analyze", json={
+        "records": records,
+        "time_col": "time",
+        "event_col": "event",
+        "covariates": ["age"],
+        "seed": 12345,
+    })
+    assert r.status_code == 200
+    body = r.json()
+    assert len(body["cox"]) == 1
+    assert body["cox"][0]["variable"] == "age"
+    assert len(body["ph_assumption"]) >= 1
+    assert len(body["weibull_aft"]) >= 1
