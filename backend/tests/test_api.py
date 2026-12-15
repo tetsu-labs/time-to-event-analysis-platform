@@ -50,3 +50,25 @@ def test_cox_ph_and_weibull_aft():
     assert body["cox"][0]["variable"] == "age"
     assert len(body["ph_assumption"]) >= 1
     assert len(body["weibull_aft"]) >= 1
+
+
+def test_competing_risks_and_guidance():
+    records = [
+        {"time": 2, "event": 1},
+        {"time": 3, "event": 2},
+        {"time": 4, "event": 0},
+        {"time": 5, "event": 1},
+        {"time": 6, "event": 2},
+        {"time": 7, "event": 0},
+    ]
+    r = client.post("/api/analyze", json={
+        "records": records,
+        "time_col": "time",
+        "event_col": "event",
+        "covariates": [],
+    })
+    assert r.status_code == 200
+    body = r.json()
+    assert len(body["competing_risks"]) == 2
+    assert {x["cause"] for x in body["competing_risks"]} == {1, 2}
+    assert any("competing-risks" in x for x in body["recommendations"])
