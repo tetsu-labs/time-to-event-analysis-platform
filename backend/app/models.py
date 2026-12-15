@@ -18,4 +18,6 @@ class AnalysisResponse(BaseModel):
     cox: list[dict[str, Any]] = []
     ph_assumption: list[dict[str, Any]] = []
     weibull_aft: list[dict[str, Any]] = []
+    competing_risks: list[dict[str, Any]] = []
+    recommendations: list[str] = []
     metadata: dict[str, Any] = {}
