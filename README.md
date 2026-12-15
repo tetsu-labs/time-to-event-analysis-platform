@@ -172,3 +172,42 @@ No AWS resources were created and no AWS charges were incurred by that failed at
 
 Deployment attempt:
 https://github.com/tetsu-labs/tetsu/actions/runs/45055876239
+
+
+## v14 analysis workbench improvements
+
+Implemented from established survival-analysis UX and methodology patterns:
+
+- Prism-style Kaplan–Meier step chart
+- 95% confidence bands
+- censor marks
+- number-at-risk tables
+- Cox proportional hazards model
+- Schoenfeld-residual PH-assumption diagnostic
+- Weibull AFT model with time-ratio interpretation
+- competing-risks detection and Aalen–Johansen cumulative incidence
+- rule-based analysis guidance
+- CI coverage for backend, frontend build and Docker smoke tests
+
+The rule-based guide never computes statistical values itself. Numerical analysis remains in `lifelines`; the guide only interprets diagnostics and suggests which model family to review.
+
+### Event coding
+
+For ordinary survival analysis:
+
+```text
+0 = censored
+1 = event
+```
+
+For competing risks:
+
+```text
+0 = censored
+1 = cause 1
+2 = cause 2
+3 = cause 3
+...
+```
+
+When multiple positive event codes are detected, the platform keeps Kaplan–Meier as time-to-any-event context and additionally calculates cause-specific cumulative incidence with Aalen–Johansen.
