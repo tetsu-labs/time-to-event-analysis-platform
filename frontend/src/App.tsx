@@ -243,6 +243,24 @@ export function App(){
           <p className="muted">Time ratio &gt; 1 indicates longer expected event time; &lt; 1 indicates shorter expected event time.</p>
           <table><thead><tr><th>Variable</th><th>Time ratio</th><th>95% CI</th><th>p</th></tr></thead><tbody>{result.weibull_aft.length?result.weibull_aft.map(r=><tr key={r.variable}><td>{r.variable}</td><td>{r.time_ratio==null?"-":r.time_ratio.toFixed(3)}</td><td>{r.ci_lower_95==null?"-":`${r.ci_lower_95.toFixed(3)} – ${r.ci_upper_95?.toFixed(3)}`}</td><td>{r.p_value==null?"-":r.p_value.toFixed(4)}</td></tr>):<tr><td colSpan={4}>No AFT model</td></tr>}</tbody></table>
         </section>
+
+        <section className="card">
+          <h2>Competing risks</h2>
+          <p className="muted">If the event column contains multiple positive cause codes, cumulative incidence is estimated with Aalen–Johansen.</p>
+          {result.competing_risks.length ? result.competing_risks.map(cr=>{
+            const last=cr.timeline.at(-1);
+            return <div className="risk-block" key={cr.cause}>
+              <h3>Cause {cr.cause}</h3>
+              <p>Final cumulative incidence: <b>{last?last.cumulative_incidence.toFixed(3):"-"}</b></p>
+            </div>
+          }) : <p className="muted">No competing event causes detected.</p>}
+        </section>
+
+        <section className="card guide-card">
+          <h2>Analysis guide</h2>
+          <p className="muted">Rule-based guidance. Statistical values are computed by lifelines, not by an LLM.</p>
+          <ul>{result.recommendations.map((r,i)=><li key={i}>{r}</li>)}</ul>
+        </section>
       </>}
 
       <section className="card"><h2>Analysis jobs</h2><button onClick={loadJobs}>Refresh jobs</button><table><thead><tr><th>ID</th><th>Project</th><th>Status</th><th>Created</th></tr></thead><tbody>{jobs.map(j=><tr key={j.id}><td>{j.id}</td><td>{j.project_id??"-"}</td><td>{j.status}</td><td>{String(j.created_at)}</td></tr>)}</tbody></table></section>
