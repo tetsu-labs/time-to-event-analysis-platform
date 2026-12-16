@@ -1,6 +1,8 @@
 import numpy as np
 import pandas as pd
-from lifelines import KaplanMeierFitter, CoxPHFitter, WeibullAFTFitter, AalenJohansenFitter
+from math import gamma
+from itertools import combinations
+from lifelines import KaplanMeierFitter, CoxPHFitter, WeibullAFTFitter, AalenJohansenFitter, WeibullFitter, ExponentialFitter, LogNormalFitter, LogLogisticFitter
 from lifelines.statistics import logrank_test, proportional_hazard_test
 from app.models import AnalysisRequest
 
@@ -19,6 +21,77 @@ def _risk_table(group_df: pd.DataFrame, time_col: str, event_col: str, points: i
             "events_cumulative": events,
             "censored_cumulative": censored,
         })
+    return rows
+
+
+def _holm_adjust(p_values):
+    indexed = sorted(enumerate(p_values), key=lambda x: x[1])
+    adjusted = [1.0] * len(p_values)
+    running = 0.0
+    m = len(p_values)
+    for rank, (idx, p) in enumerate(indexed):
+        value = min(1.0, (m - rank) * p)
+        running = max(running, value)
+        adjusted[idx] = min(1.0, running)
+    return adjusted
+
+
+def _pairwise_logrank(df, time_col, event_col, group_col):
+    values = list(df[group_col].dropna().unique())
+    rows = []
+    raw = []
+    for a_name, b_name in combinations(values, 2):
+        a = df[df[group_col] == a_name]
+        b = df[df[group_col] == b_name]
+        result = logrank_test(
+            a[time_col],
+            b[time_col],
+            event_observed_A=a[event_col],
+            event_observed_B=b[event_col],
+        )
+        raw.append(float(result.p_value))
+        rows.append({
+            "group_a": str(a_name),
+            "group_b": str(b_name),
+            "p_value": float(result.p_value),
+        })
+    adjusted = _holm_adjust(raw) if raw else []
+    for row, p_adj in zip(rows, adjusted):
+        row["p_holm"] = float(p_adj)
+        row["significant_0_05"] = bool(p_adj < 0.05)
+    return rows
+
+
+def _baseline_model_comparison(df, time_col, event_col):
+    models = [
+        ("Weibull", WeibullFitter()),
+        ("Exponential", ExponentialFitter()),
+        ("Log-normal", LogNormalFitter()),
+        ("Log-logistic", LogLogisticFitter()),
+    ]
+    rows = []
+    for name, model in models:
+        try:
+            model.fit(df[time_col], event_observed=df[event_col])
+            rows.append({
+                "model": name,
+                "aic": float(model.AIC_),
+                "log_likelihood": float(model.log_likelihood_),
+            })
+        except Exception as exc:
+            rows.append({
+                "model": name,
+                "aic": None,
+                "log_likelihood": None,
+                "error": str(exc),
+            })
+    valid = [x for x in rows if x.get("aic") is not None]
+    valid.sort(key=lambda x: x["aic"])
+    if valid:
+        best = valid[0]["aic"]
+        for row in valid:
+            row["delta_aic"] = float(row["aic"] - best)
+            row["best"] = bool(row["delta_aic"] < 1e-12)
     return rows
 
 
@@ -73,6 +146,7 @@ def analyze(req: AnalysisRequest):
         })
 
     logrank_p = None
+    pairwise_logrank = []
     if req.group_col and req.group_col in df.columns:
         vals = list(df[req.group_col].dropna().unique())
         if len(vals) == 2:
@@ -85,6 +159,10 @@ def analyze(req: AnalysisRequest):
                     event_observed_A=a[req.event_col],
                     event_observed_B=b[req.event_col],
                 ).p_value
+            )
+        if len(vals) >= 2:
+            pairwise_logrank = _pairwise_logrank(
+                df, req.time_col, req.event_col, req.group_col
             )
 
     cox = []
@@ -159,6 +237,32 @@ def analyze(req: AnalysisRequest):
                     "error": str(exc),
                 })
 
+    reliability = {}
+    try:
+        wf = WeibullFitter().fit(
+            df[req.time_col],
+            event_observed=df[req.event_col],
+        )
+        weibull_mean = float(wf.lambda_ * gamma(1.0 + 1.0 / wf.rho_))
+        reliability = {
+            "distribution": "Weibull",
+            "lambda": float(wf.lambda_),
+            "rho": float(wf.rho_),
+            "mtbf": weibull_mean,
+            "characteristic_life": float(wf.lambda_),
+            "shape_interpretation": (
+                "decreasing hazard" if wf.rho_ < 1
+                else "approximately constant hazard" if abs(wf.rho_ - 1) < 0.05
+                else "increasing hazard"
+            ),
+        }
+    except Exception as exc:
+        reliability = {"distribution": "Weibull", "error": str(exc)}
+
+    model_comparison = _baseline_model_comparison(
+        df, req.time_col, req.event_col
+    )
+
     competing_risks = []
     if len(event_causes) > 1:
         for cause in event_causes:
@@ -216,9 +320,12 @@ def analyze(req: AnalysisRequest):
         "censored": len(df) - events,
         "km": groups,
         "logrank_p": logrank_p,
+        "pairwise_logrank": pairwise_logrank,
         "cox": cox,
         "ph_assumption": ph_assumption,
         "weibull_aft": weibull_aft,
+        "reliability": reliability,
+        "model_comparison": model_comparison,
         "competing_risks": competing_risks,
         "recommendations": recommendations,
         "metadata": {
