@@ -34,6 +34,8 @@ function downloadHtmlReport(result:AnalysisResponse){
   <table><tr><th>A</th><th>B</th><th>Raw p</th><th>Holm p</th></tr>${rows(result.pairwise_logrank.map(x=>[x.group_a,x.group_b,x.p_value.toFixed(6),x.p_holm.toFixed(6)]))}</table>
   <h2>Cox PH</h2>
   <table><tr><th>Variable</th><th>HR</th><th>95% CI</th><th>p</th></tr>${rows(result.cox.map(x=>[x.variable,x.hazard_ratio.toFixed(4),`${x.ci_lower_95.toFixed(4)}–${x.ci_upper_95.toFixed(4)}`,x.p_value.toFixed(6)]))}</table>
+  <h2>Predictive performance</h2>
+  <p>C-index=${result.model_metrics.concordance_index?.toFixed(4)??"-"}, IPCW Brier=${result.model_metrics.brier_ipcw?.toFixed(4)??"-"}, horizon=${result.model_metrics.evaluation_horizon?.toFixed(4)??"-"}</p>
   <h2>Weibull reliability</h2>
   <p>Shape rho=${result.reliability.rho?.toFixed(4)??"-"}, characteristic life=${result.reliability.characteristic_life?.toFixed(4)??"-"}, MTBF/mean=${result.reliability.mtbf?.toFixed(4)??"-"}</p>
   <h2>Baseline model comparison</h2>
@@ -148,6 +150,9 @@ export function App(){
   const [timeCol,setTimeCol]=useState("");
   const [eventCol,setEventCol]=useState("");
   const [groupCol,setGroupCol]=useState("");
+  const [idCol,setIdCol]=useState("");
+  const [startCol,setStartCol]=useState("");
+  const [stopCol,setStopCol]=useState("");
   const [covariates,setCovariates]=useState<string[]>([]);
   const [seed,setSeed]=useState(12345);
   const [result,setResult]=useState<AnalysisResponse|null>(null);
@@ -187,11 +192,17 @@ export function App(){
       setTimeCol(hs.find(h=>/time|life|duration|days/i.test(h)) ?? hs[0] ?? "");
       setEventCol(hs.find(h=>/event|dead|death|status|churn|failure/i.test(h)) ?? hs[1] ?? "");
       setGroupCol(hs.find(h=>/group|cohort|arm|plan|type/i.test(h)) ?? "");
+      setIdCol(hs.find(h=>/^(id|subject_id|server_id|device_id)$/i.test(h)) ?? "");
+      setStartCol(hs.find(h=>/^(start|start_time|tstart)$/i.test(h)) ?? "");
+      setStopCol(hs.find(h=>/^(stop|stop_time|tstop|end)$/i.test(h)) ?? "");
       setResult(null);
     }});
   }
 
-  const payload={records:rows,time_col:timeCol,event_col:eventCol,group_col:groupCol||null,covariates,seed};
+  const payload={
+    records:rows,time_col:timeCol,event_col:eventCol,group_col:groupCol||null,covariates,seed,
+    id_col:idCol||null,start_col:startCol||null,stop_col:stopCol||null
+  };
 
   async function run(){
     setError("");setResult(null);
@@ -205,7 +216,7 @@ export function App(){
 
   async function saveProject(){
     if(!token) return setError("Login required");
-    const body={name:projectName,domain,config:{timeCol,eventCol,groupCol,covariates,seed},data:rows};
+    const body={name:projectName,domain,config:{timeCol,eventCol,groupCol,idCol,startCol,stopCol,covariates,seed},data:rows};
     const r=await fetch(`${apiBase}/projects`,{method:"POST",headers:{...authHeaders,"Content-Type":"application/json"},body:JSON.stringify(body)});
     if(r.ok){const b=await r.json();setSelectedProject(b.id);await loadProjects()}
   }
@@ -254,6 +265,9 @@ export function App(){
           <label>Event<select value={eventCol} onChange={e=>setEventCol(e.target.value)}>{headers.map(h=><option key={h}>{h}</option>)}</select></label>
           <label>Group<select value={groupCol} onChange={e=>setGroupCol(e.target.value)}><option value="">None</option>{headers.map(h=><option key={h}>{h}</option>)}</select></label>
           <label>Seed<input type="number" value={seed} onChange={e=>setSeed(Number(e.target.value))}/></label>
+          <label>Subject / ID<select value={idCol} onChange={e=>setIdCol(e.target.value)}><option value="">None</option>{headers.map(h=><option key={h}>{h}</option>)}</select></label>
+          <label>Start<select value={startCol} onChange={e=>setStartCol(e.target.value)}><option value="">None</option>{headers.map(h=><option key={h}>{h}</option>)}</select></label>
+          <label>Stop<select value={stopCol} onChange={e=>setStopCol(e.target.value)}><option value="">None</option>{headers.map(h=><option key={h}>{h}</option>)}</select></label>
         </div>
         <h3>Covariates</h3>
         <div className="chips">{headers.filter(h=>![timeCol,eventCol,groupCol].includes(h)).map(h=><label className="chip" key={h}><input type="checkbox" checked={covariates.includes(h)} onChange={e=>setCovariates(v=>e.target.checked?[...v,h]:v.filter(x=>x!==h))}/>{h}</label>)}</div>
@@ -288,6 +302,23 @@ export function App(){
                     <h3>PH assumption diagnostic</h3>
           <p className="muted">Schoenfeld-residual based test. p &lt; 0.05 flags a possible PH violation.</p>
           <table><thead><tr><th>Variable</th><th>p</th><th>Status</th></tr></thead><tbody>{result.ph_assumption.length?result.ph_assumption.map(r=><tr key={r.variable}><td>{r.variable}</td><td>{r.p_value==null?"-":r.p_value.toFixed(4)}</td><td>{r.passes_0_05==null?"Check":r.passes_0_05?"PASS":"REVIEW"}</td></tr>):<tr><td colSpan={3}>No diagnostic</td></tr>}</tbody></table>
+        </section>
+
+        <section className="card">
+          <h2>Predictive performance</h2>
+          <div className="stats">
+            <div className="stat"><span>C-index</span><b>{result.model_metrics.concordance_index?.toFixed(3)??"-"}</b></div>
+            <div className="stat"><span>IPCW Brier</span><b>{result.model_metrics.brier_ipcw?.toFixed(3)??"-"}</b></div>
+            <div className="stat"><span>Evaluation time</span><b>{result.model_metrics.evaluation_horizon?.toFixed(1)??"-"}</b></div>
+          </div>
+          <p className="muted">Higher C-index indicates better ranking discrimination. Lower Brier score indicates better calibrated survival prediction at the evaluation time.</p>
+          {result.calibration.length>0&&<div className="table-scroll"><table><thead><tr><th>Calibration bin</th><th>N</th><th>Predicted risk</th><th>Observed risk</th><th>Gap</th></tr></thead><tbody>{result.calibration.map((r,i)=><tr key={i}><td>{r.bin}</td><td>{r.n}</td><td>{r.predicted_risk.toFixed(3)}</td><td>{r.observed_risk.toFixed(3)}</td><td>{Math.abs(r.predicted_risk-r.observed_risk).toFixed(3)}</td></tr>)}</tbody></table></div>}
+        </section>
+
+        <section className="card">
+          <h2>Time-varying Cox</h2>
+          <p className="muted">Enabled when Subject/ID, Start and Stop columns are mapped. Use this when covariates change during follow-up.</p>
+          <table><thead><tr><th>Variable</th><th>HR</th><th>95% CI</th><th>p</th></tr></thead><tbody>{result.time_varying_cox.length?result.time_varying_cox.map((r,i)=><tr key={i}><td>{r.variable}</td><td>{r.hazard_ratio?.toFixed(3)??"-"}</td><td>{r.ci_lower_95==null?"-":`${r.ci_lower_95.toFixed(3)} – ${r.ci_upper_95?.toFixed(3)}`}</td><td>{r.p_value?.toFixed(4)??"-"}</td></tr>):<tr><td colSpan={4}>No interval-data model fitted.</td></tr>}</tbody></table>
         </section>
 
         <section className="card">
@@ -331,6 +362,19 @@ export function App(){
             </div>
           }) : <p className="muted">No competing event causes detected.</p>}
         </section>
+
+        {domain==="server"&&<section className="card sre-card">
+          <h2>SRE reliability dashboard</h2>
+          <div className="stats">
+            <div className="stat"><span>Observed failures</span><b>{result.events}</b></div>
+            <div className="stat"><span>Censored / still healthy</span><b>{result.censored}</b></div>
+            <div className="stat"><span>Weibull mean time</span><b>{result.reliability.mtbf?.toFixed(1)??"-"}</b></div>
+            <div className="stat"><span>Hazard trend</span><b className="small-stat">{result.reliability.shape_interpretation??"-"}</b></div>
+            <div className="stat"><span>C-index</span><b>{result.model_metrics.concordance_index?.toFixed(3)??"-"}</b></div>
+            <div className="stat"><span>Best baseline model</span><b className="small-stat">{result.model_comparison.find(x=>x.best)?.model??"-"}</b></div>
+          </div>
+          <p className="muted">Use event time as time-to-incident/failure. Group by region, deploy version or instance class; use CPU, memory, change count or traffic as covariates.</p>
+        </section>}
 
         <section className="card">
           <h2>Report</h2>
