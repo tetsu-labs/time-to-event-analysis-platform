@@ -28,6 +28,13 @@ export type AnalysisResponse = {
     censored_times: number[];
   }>;
   logrank_p: number | null;
+  pairwise_logrank: Array<{
+    group_a: string;
+    group_b: string;
+    p_value: number;
+    p_holm: number;
+    significant_0_05: boolean;
+  }>;
   cox: Array<{
     variable: string;
     hazard_ratio: number;
@@ -47,6 +54,23 @@ export type AnalysisResponse = {
     ci_lower_95: number | null;
     ci_upper_95: number | null;
     p_value: number | null;
+    error?: string;
+  }>;
+  reliability: {
+    distribution?: string;
+    lambda?: number;
+    rho?: number;
+    mtbf?: number;
+    characteristic_life?: number;
+    shape_interpretation?: string;
+    error?: string;
+  };
+  model_comparison: Array<{
+    model: string;
+    aic: number | null;
+    log_likelihood: number | null;
+    delta_aic?: number;
+    best?: boolean;
     error?: string;
   }>;
   competing_risks: Array<{
