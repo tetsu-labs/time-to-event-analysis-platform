@@ -211,3 +211,24 @@ For competing risks:
 ```
 
 When multiple positive event codes are detected, the platform keeps Kaplan–Meier as time-to-any-event context and additionally calculates cause-specific cumulative incidence with Aalen–Johansen.
+
+
+## v14.1 reliability and reporting improvements
+
+Added:
+
+- pairwise log-rank comparisons for 2+ groups
+- Holm multiple-testing correction
+- Cox hazard-ratio forest plot
+- Weibull reliability fit
+- Weibull shape / characteristic life / MTBF-style mean time
+- baseline distribution comparison using AIC:
+  - Weibull
+  - Exponential
+  - Log-normal
+  - Log-logistic
+- self-contained HTML analysis report
+- browser Print / Save PDF workflow
+- tests for pairwise correction, reliability parameters and AIC ranking
+
+For AIC comparisons, only models fitted to the same outcome dataset are compared. Lower AIC is preferred; ΔAIC is reported from the best fitted baseline distribution.
