@@ -50,6 +50,10 @@ def test_cox_ph_and_weibull_aft():
     assert body["cox"][0]["variable"] == "age"
     assert len(body["ph_assumption"]) >= 1
     assert len(body["weibull_aft"]) >= 1
+    assert 0 <= body["model_metrics"]["concordance_index"] <= 1
+    assert body["model_metrics"]["brier_ipcw"] >= 0
+    assert body["model_metrics"]["evaluation_horizon"] > 0
+    assert len(body["calibration"]) >= 1
 
 
 def test_competing_risks_and_guidance():
@@ -108,3 +112,41 @@ def test_pairwise_holm_reliability_and_model_comparison():
     assert valid
     assert sum(1 for x in valid if x.get("best")) == 1
     assert min(x["delta_aic"] for x in valid) == 0
+
+
+def test_time_varying_cox_interval_data():
+    records = []
+    for subject_id in range(1, 31):
+        x1 = subject_id / 30
+        x2 = x1 + 0.2
+        records.append({
+            "id": subject_id,
+            "start": 0,
+            "stop": 5 + (subject_id % 3),
+            "event": 0,
+            "load": x1,
+            "time": 5 + (subject_id % 3),
+        })
+        records.append({
+            "id": subject_id,
+            "start": 5 + (subject_id % 3),
+            "stop": 10 + (subject_id % 5),
+            "event": 1 if subject_id % 4 == 0 else 0,
+            "load": x2,
+            "time": 10 + (subject_id % 5),
+        })
+
+    r = client.post("/api/analyze", json={
+        "records": records,
+        "time_col": "time",
+        "event_col": "event",
+        "covariates": ["load"],
+        "id_col": "id",
+        "start_col": "start",
+        "stop_col": "stop",
+    })
+    assert r.status_code == 200
+    body = r.json()
+    assert len(body["time_varying_cox"]) >= 1
+    assert body["time_varying_cox"][0]["variable"] == "load"
+    assert body["time_varying_cox"][0]["hazard_ratio"] > 0
