@@ -35,6 +35,26 @@ export type AnalysisResponse = {
     p_holm: number;
     significant_0_05: boolean;
   }>;
+  model_metrics: {
+    concordance_index?: number;
+    brier_ipcw?: number;
+    evaluation_horizon?: number;
+    error?: string;
+  };
+  calibration: Array<{
+    bin: string;
+    n: number;
+    predicted_risk: number;
+    observed_risk: number;
+  }>;
+  time_varying_cox: Array<{
+    variable: string;
+    hazard_ratio?: number;
+    ci_lower_95?: number;
+    ci_upper_95?: number;
+    p_value?: number;
+    error?: string;
+  }>;
   cox: Array<{
     variable: string;
     hazard_ratio: number;
