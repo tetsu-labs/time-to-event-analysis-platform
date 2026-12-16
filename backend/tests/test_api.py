@@ -72,3 +72,39 @@ def test_competing_risks_and_guidance():
     assert len(body["competing_risks"]) == 2
     assert {x["cause"] for x in body["competing_risks"]} == {1, 2}
     assert any("competing-risks" in x for x in body["recommendations"])
+
+
+def test_pairwise_holm_reliability_and_model_comparison():
+    records = []
+    for group, offset in [("A", 0), ("B", 4), ("C", 8)]:
+        for i in range(1, 16):
+            records.append({
+                "time": i + offset,
+                "event": 0 if i % 5 == 0 else 1,
+                "group": group,
+            })
+    r = client.post("/api/analyze", json={
+        "records": records,
+        "time_col": "time",
+        "event_col": "event",
+        "group_col": "group",
+        "covariates": [],
+    })
+    assert r.status_code == 200
+    body = r.json()
+
+    assert len(body["pairwise_logrank"]) == 3
+    assert all(0 <= x["p_holm"] <= 1 for x in body["pairwise_logrank"])
+
+    reliability = body["reliability"]
+    assert reliability["distribution"] == "Weibull"
+    assert reliability["lambda"] > 0
+    assert reliability["rho"] > 0
+    assert reliability["mtbf"] > 0
+
+    comparison = body["model_comparison"]
+    assert len(comparison) == 4
+    valid = [x for x in comparison if x["aic"] is not None]
+    assert valid
+    assert sum(1 for x in valid if x.get("best")) == 1
+    assert min(x["delta_aic"] for x in valid) == 0
